@@ -132,7 +132,7 @@ MAX_PAYLOAD_SIZE_MB = resolve_payload_limit(
 # One 8-bit RGB pixel is 3 bytes, which is 4 base64 characters. Deriving the
 # pixel cap from the payload cap keeps them consistent: an uncompressed RGB
 # image at MAX_IMAGE_PIXELS encodes to exactly MAX_PAYLOAD_SIZE_MB of base64.
-MAX_IMAGE_PIXELS = (MAX_PAYLOAD_SIZE_MB * 1024 * 1024) // 4
+MAX_IMAGE_PX = (MAX_PAYLOAD_SIZE_MB * 1024 * 1024) // 4
 SAVE_RECEIVED_IMAGES = safe_bool(config.get('server', {}).get('save_received_images', True), True)
 
 REQUEST_TIMEOUT_S = safe_int(config.get('server', {}).get('request_timeout_s', 25), 25)
