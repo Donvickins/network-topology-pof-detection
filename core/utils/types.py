@@ -1,12 +1,15 @@
 from enum import Enum
 from typing import NamedTuple
-from torch import Tensor
+
 import numpy as np
+from torch import Tensor
+
 
 class OCR(Enum):
     OCR_EMPTY = 'No text was extracted'
     TESSERACT_NOT_INSTALLED = 'Tesseract is not installed or not in your PATH'
     TESSERACT_ERROR = 'Tesseract failed to process image'
+
 
 class IMAGE(Enum):
     OUT_OF_BOUNDS = 'Site id is out of bounds or invalid'
@@ -14,11 +17,14 @@ class IMAGE(Enum):
     EMPTY_CROPED_IMAGE = 'Cropped site id image is empty'
     INVALID_FILE_PATH = 'File path is invalid or does not exist'
 
+
 class VALIDATION(Enum):
-    EMPTY_FIELD = 'empty field'
+    EMPTY_FIELD = 'field is empty'
     INVALID_IMAGE = 'invalid base64 image'
     IMAGE_TOO_LARGE = 'image dimensions exceed allowed limit'
     INVALID_ID = 'invalid ID format'
+    PAYLOAD_TOO_LARGE = 'payload size exceeds allowed limit'
+
 
 class TextResult(NamedTuple):
     text: str | None

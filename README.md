@@ -166,8 +166,8 @@ in a limited state: `/health` reports `degraded` and
 `/pof` answers `503 Models not available`. Demo mode always reports
 `healthy`. All thresholds and model settings live in `config.yaml`._
 
-_Requests are limited to 15 MB bodies (`413`) and images up to 4500px per side
-(`400`)._
+_Requests are limited to 16 MB bodies (`413`) and images up to 3.9 megapixels
+(for example 2560x1440, `400`)._
 
 _`POST /pof` needs `Authorization: Bearer <token>` matching the server's
 `BEARER_TOKEN` env var. Missing or wrong token → `401`. If the server itself
@@ -210,7 +210,7 @@ You get back a full example response with `pof` set to `DEMO1`.
   set → `503`.
 - Global abuse protection via `fastapi-guard`: 40 requests per 60 seconds,
   penetration-pattern detection, IP banning (10 strikes → 1200 s ban).
-- Stability limits: 15 MB body (`413`), 4500px image side (`400`), 25 s
+- Stability limits: 16 MB body (`413`), 3.9 megapixel image area (`400`), 25 s
   request timeout (`504`).
 - No CORS: no browser calls this app. It is service-to-service behind the
   company firewall, so there is nothing for CORS to allow. The firewall and

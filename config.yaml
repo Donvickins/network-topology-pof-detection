@@ -21,8 +21,8 @@ inference:
   save_dir: workspace/received_images
 
 server:
-  max_body_size_mb: 15
-  max_image_px: 4500
+  max_body_size_mb: 16
+  max_payload_size_mb: 15
   save_received_images: true
   request_timeout_s: 25
   host: 127.0.0.1

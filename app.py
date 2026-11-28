@@ -7,9 +7,9 @@ import os
 import logging
 from logging.config import dictConfig
 from colorama import just_fix_windows_console
-from core.utils.constants import HOST, PORT, BEARER_TOKEN
+from core.utils.constants import HOST, PORT
 
-# Suppress Ultralytics' initial setup logs
+# Suppress ultralytics' initial setup logs
 os.environ['ULTRALYTICS_LOGGING'] = 'CRITICAL'
 
 from core.utils.logger_config import LOG_CONFIG
