@@ -15,35 +15,51 @@ from pydantic import BaseModel, field_validator, PrivateAttr, model_validator
 from pydantic_core import PydanticCustomError
 from datetime import datetime
 from core.utils.types import VALIDATION
-from core.utils.constants import MAX_IMAGE_PX
+from core.utils.constants import MAX_IMAGE_PIXELS, MAX_PAYLOAD_SIZE_MB
 
 class POFDTO(BaseModel):
     site_id: str
     order_id: str
     image_base64: str
+
     @field_validator('image_base64', mode='after')
     @classmethod
-    def validate_base64_image(cls, v):
-        if not v or not v.strip():
+    def validate_base64_image(cls, value: str) -> str:
+        value = value.strip()
+        max_payload_size = MAX_PAYLOAD_SIZE_MB * 1024 * 1024
+
+        if len(value) > max_payload_size:
+            raise PydanticCustomError(VALIDATION.PAYLOAD_TOO_LARGE.name, VALIDATION.PAYLOAD_TOO_LARGE.value)
+
+        value = "".join(value.split())
+        if not value:
             raise PydanticCustomError(VALIDATION.EMPTY_FIELD.name, VALIDATION.EMPTY_FIELD.value)
+        
         try:
-            raw = base64.b64decode(v, validate=True)
-        except binascii.Error:
+            raw = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError):
             raise PydanticCustomError(VALIDATION.INVALID_IMAGE.name, VALIDATION.INVALID_IMAGE.value)
+        
         try:
             with Image.open(io.BytesIO(raw)) as pil:
-                if max(pil.size) > MAX_IMAGE_PX:
+                if pil.width * pil.height > MAX_IMAGE_PIXELS:
                     raise PydanticCustomError(VALIDATION.IMAGE_TOO_LARGE.name, VALIDATION.IMAGE_TOO_LARGE.value)
+                                
+                pil.verify()
         except PydanticCustomError:
             raise
+        except Image.DecompressionBombError:
+            raise PydanticCustomError(VALIDATION.IMAGE_TOO_LARGE.name, VALIDATION.IMAGE_TOO_LARGE.value)
         except Exception:
             raise PydanticCustomError(VALIDATION.INVALID_IMAGE.name, VALIDATION.INVALID_IMAGE.value)
-        return v
+        
+        return value
 
     @field_validator('site_id', 'order_id', mode='after')
     @classmethod
     def validate_site_id(cls, value: str) -> str:
-        if not value or not value.strip():
+        value = value.strip()
+        if not value:
             raise PydanticCustomError(
                 VALIDATION.EMPTY_FIELD.name,
                 "id must not be empty"

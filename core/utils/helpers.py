@@ -1,31 +1,35 @@
-import pytesseract
 import logging
-import cv2
-import sys
-import torch
-import shutil
 import os
-import numpy as np
-from scipy.spatial.distance import cdist
-from typing import Union
+import shutil
+import sys
 from pathlib import Path
+from typing import Union
+
+import cv2
+import numpy as np
+import pytesseract
+import torch
 from rapidfuzz import fuzz
+from scipy.spatial.distance import cdist
+
+from core.utils.constants import DEVICE, TESS_OEM, TESS_PSM, TESS_CHARSET, MAX_DIST_THRESH, FUZZY_PERCENTAGE, HSV_LOWER, \
+    HSV_UPPER, OCR_UPSCALE, TESS_LANGS, LABEL_DY_TOP, LABEL_HEIGHT, LABEL_DX_LEFT, LABEL_DX_RIGHT
 from core.utils.exception_handler import InvalidImageException
 from core.utils.node_type_config import NODE_TYPE, COLOR_MAP
-from core.utils.constants import DEVICE, TESS_OEM, TESS_PSM, TESS_CHARSET, MAX_DIST_THRESH, FUZZY_PERCENTAGE, HSV_LOWER, HSV_UPPER, OCR_UPSCALE, TESS_LANGS, LABEL_DY_TOP, LABEL_HEIGHT, LABEL_DX_LEFT, LABEL_DX_RIGHT
-from core.utils.types import OCR, IMAGE, TextResult, CropSiteIdResult, SiteIdResult, NodeData, EdgeData, DownIdMatchResult
 from core.utils.paths import get_base_path
+from core.utils.types import OCR, IMAGE, TextResult, CropSiteIdResult, SiteIdResult, NodeData, EdgeData, \
+    DownIdMatchResult
 
 logger = logging.getLogger(__name__)
 # --- Constants and Mappings ---
 TYPE_MAP = {node_type: [1 if i == j else 0 for i in range(len(NODE_TYPE))] for j, node_type in enumerate(NODE_TYPE)}
-
 
 # --- Tesseract Configuration ---
 # Use a bundled Tesseract executable if available, otherwise fall back to system PATH.
 # This ensures the custom model 'pof_ocr' is found in the bundled 'tessdata' directory.
 
 _tesseract_configured = False
+
 
 def _configure_tesseract() -> None:
     global _tesseract_configured
@@ -36,19 +40,21 @@ def _configure_tesseract() -> None:
     if tesseract_path.is_file():
         pytesseract.pytesseract.tesseract_cmd = str(tesseract_path)
     else:
-        logger.warning(f"Bundled Tesseract not found. Falling back to system. Please ensure Tesseract is installed and in your PATH.")
+        logger.warning(
+            f"Bundled Tesseract not found. Falling back to system. Please ensure Tesseract is installed and in your PATH.")
     _tesseract_configured = True
+
 
 def extract_text(img) -> TextResult:
     """
     Performs OCR using Tesseract
 
     We use a custom configuration to specify character set and OCR mode
-    Which can be overitten in config.yaml
+    Which can be overwritten in config.yaml
 
     *Default: custom_config = r'--oem 3 --psm 6 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'*
     Args:
-        img (cv2.Mat): OpenCV Image
+        img (np.ndarray): the image file to extract text from
 
     Returns:
         TextResult: A named tuple containing the extracted text and error information.
@@ -86,7 +92,7 @@ def extract_text(img) -> TextResult:
 
             if id:
                 return TextResult(text=id, code=None, error=None)
-    
+
     code = OCR.TESSERACT_ERROR if saw_tesseract_error else OCR.OCR_EMPTY
     return TextResult(text=None, code=code, error=code.value)
 
@@ -111,6 +117,7 @@ def site_id_img_2_binary(img) -> np.ndarray:
     mask = cv2.resize(mask, None, fx=OCR_UPSCALE, fy=OCR_UPSCALE, interpolation=cv2.INTER_LINEAR)
     return mask
 
+
 def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox) -> CropSiteIdResult:
     """
     Crops a nodes' site ID from the topology image
@@ -127,7 +134,8 @@ def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox)
 
     if isinstance(image_path, (str, Path)):
         if not Path(image_path).resolve().is_file():
-            return CropSiteIdResult(site_id_image=None, code=IMAGE.INVALID_FILE_PATH, error=IMAGE.INVALID_FILE_PATH.value)
+            return CropSiteIdResult(site_id_image=None, code=IMAGE.INVALID_FILE_PATH,
+                                    error=IMAGE.INVALID_FILE_PATH.value)
         img = cv2.imread(str(image_path))
     elif isinstance(image_path, np.ndarray):
         img = image_path
@@ -148,8 +156,9 @@ def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox)
     col_end = x_max - LABEL_DX_RIGHT
 
     img_height, img_width = img.shape[:2]
-    if (0 <= row_start < img_height and 0 <= row_end <= img_height and 0 <= col_start < img_width and 0 <= col_end <= img_width and
-    row_start < row_end and col_start < col_end):
+    if (
+            0 <= row_start < img_height and 0 <= row_end <= img_height and 0 <= col_start < img_width and 0 <= col_end <= img_width and
+            row_start < row_end and col_start < col_end):
         site_id_image = img[row_start:row_end, col_start:col_end]
     else:
         return CropSiteIdResult(site_id_image=None, code=IMAGE.OUT_OF_BOUNDS, error=IMAGE.OUT_OF_BOUNDS.value)
@@ -158,6 +167,7 @@ def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox)
         return CropSiteIdResult(site_id_image=None, code=IMAGE.EMPTY_CROPED_IMAGE, error=IMAGE.EMPTY_CROPED_IMAGE.value)
 
     return CropSiteIdResult(site_id_image=site_id_image, code=None, error=None)
+
 
 def get_site_id_from_node(image_path: Union[str, Path, np.ndarray], node_bbox) -> SiteIdResult:
     """
@@ -179,6 +189,7 @@ def get_site_id_from_node(image_path: Union[str, Path, np.ndarray], node_bbox) -
         return SiteIdResult(site_id=text, code=None, error=None)
     else:
         return SiteIdResult(site_id=None, code=code, error=error)
+
 
 def get_class_name(result, c_id) -> str | None:
     """
@@ -301,13 +312,16 @@ def create_edges_tensor(edges: list, node_centers: list) -> EdgeData:
     if discarded_edges > 0:
         logger.warning(f"Discarded {discarded_edges} links due to invalid connections.")
 
-    edge_index = torch.tensor(edge_list, dtype=torch.long).t().contiguous() if edge_list else torch.empty((2, 0), dtype=torch.long).contiguous()
-    edge_attr = torch.tensor(edge_attributes, dtype=torch.float) if edge_attributes else torch.empty((0, 6), dtype=torch.float)
+    edge_index = torch.tensor(edge_list, dtype=torch.long).t().contiguous() if edge_list else torch.empty((2, 0),
+                                                                                                          dtype=torch.long).contiguous()
+    edge_attr = torch.tensor(edge_attributes, dtype=torch.float) if edge_attributes else torch.empty((0, 6),
+                                                                                                     dtype=torch.float)
 
     return EdgeData(
         edge_index=edge_index.to(DEVICE),
         edge_attr=edge_attr.to(DEVICE)
     )
+
 
 def extract_data_from_YOLO(result: list, img: Union[str, Path, np.ndarray]) -> list:
     """
@@ -351,6 +365,7 @@ def extract_data_from_YOLO(result: list, img: Union[str, Path, np.ndarray]) -> l
 
     return [nodes, edges]
 
+
 def copy_and_merge(src, dst):
     if not Path.exists(dst):
         shutil.copy2(src, dst)
@@ -362,6 +377,7 @@ def copy_and_merge(src, dst):
                 copy_and_merge(src_path, dst_path)
             else:
                 shutil.copy2(src_path, dst_path)
+
 
 def move_and_merge(src: Path, dst: Path):
     """
@@ -390,11 +406,13 @@ def move_and_merge(src: Path, dst: Path):
                 try:
                     shutil.move(str(src_path), str(dst_path))
                 except PermissionError as e:
-                    logger.error(f"Permission denied to move file {src_path} to {dst_path}. The file might be in use. Error: {e}")
+                    logger.error(
+                        f"Permission denied to move file {src_path} to {dst_path}. The file might be in use. Error: {e}")
 
 
 def is_demo_mode():
     return True if os.getenv('POF_MODEL_SOURCE', 'live') == 'demo' else False
+
 
 if __name__ == '__main__':
     sys.exit(0)

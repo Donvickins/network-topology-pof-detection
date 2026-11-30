@@ -114,8 +114,8 @@ async def generic_exception_handler(_: Request, exc: Exception):
 @app.post('/pof', response_model=POFRESPONSE, responses=error_responses)
 def check_pof(body: POFDTO, http_request: Request, bearer_token: Annotated[str, Depends(verify_bearer)]):
     try:
-        image_bytes = base64.b64decode(body.image_base64)
-    except binascii.Error:
+        image_bytes = base64.b64decode(body.image_base64, validate=True)
+    except (binascii.Error, ValueError):
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST, 
             content=ErrorResponse(status='error', message="Invalid base64 string").model_dump()
