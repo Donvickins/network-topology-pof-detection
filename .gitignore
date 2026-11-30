@@ -5,6 +5,7 @@
 .vscode/
 .venv
 .idea
+.pytest_cache/
 .vs
 .env
 .env.*
