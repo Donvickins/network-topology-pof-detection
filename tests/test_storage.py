@@ -6,7 +6,7 @@ from core.utils import storage
 
 
 def test_save_received_image_writes_file(monkeypatch, tmp_path):
-    monkeypatch.setattr(storage, "SAVE_DIR", tmp_path)
+    monkeypatch.setattr(storage, name="SAVE_DIR", value=tmp_path)
 
     storage.save_received_image(b"image-bytes", "order1")
 
@@ -17,7 +17,7 @@ def test_save_received_image_writes_file(monkeypatch, tmp_path):
 
 
 def test_save_received_image_uses_unique_file_names(monkeypatch, tmp_path):
-    monkeypatch.setattr(storage, "SAVE_DIR", tmp_path)
+    monkeypatch.setattr(storage, name="SAVE_DIR", value=tmp_path)
 
     storage.save_received_image(b"first", "order1")
     storage.save_received_image(b"second", "order1")
@@ -28,7 +28,7 @@ def test_save_received_image_uses_unique_file_names(monkeypatch, tmp_path):
 
 
 def test_save_received_image_blocks_path_traversal(monkeypatch, tmp_path, caplog):
-    monkeypatch.setattr(storage, "SAVE_DIR", tmp_path)
+    monkeypatch.setattr(storage, name="SAVE_DIR", value=tmp_path)
     outside = tmp_path.parent / "escape-storage-test.png"
 
     with caplog.at_level(logging.INFO, logger="core.utils.storage"):
@@ -40,7 +40,7 @@ def test_save_received_image_blocks_path_traversal(monkeypatch, tmp_path, caplog
 
 
 def test_save_received_image_blocks_symlink(monkeypatch, tmp_path, caplog):
-    monkeypatch.setattr(storage, "SAVE_DIR", tmp_path)
+    monkeypatch.setattr(storage, name="SAVE_DIR", value=tmp_path)
     monkeypatch.setattr(storage, name="uuid4", value=lambda: "fixed-uuid")
     target = tmp_path / "target.png"
     target.write_bytes(b"original")
@@ -56,7 +56,7 @@ def test_save_received_image_blocks_symlink(monkeypatch, tmp_path, caplog):
 
 def test_save_received_image_logs_write_failure(monkeypatch, tmp_path, caplog):
     missing_dir = tmp_path / "missing"
-    monkeypatch.setattr(storage, "SAVE_DIR", missing_dir)
+    monkeypatch.setattr(storage, name="SAVE_DIR", value=missing_dir)
 
     with caplog.at_level(logging.ERROR, logger="core.utils.storage"):
         storage.save_received_image(b"data", "order1")
