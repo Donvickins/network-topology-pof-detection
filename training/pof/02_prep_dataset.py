@@ -4,7 +4,9 @@ This script prepares dataset for training by gnn_trainer.py
 
 import sys
 import cv2
+from typing import cast
 from ultralytics import YOLO
+from ultralytics.engine.results import Results
 import logging
 from pathlib import Path
 import torch
@@ -29,16 +31,16 @@ def create_graph_from_image_data(nodes, edges, pof_id, down_id):
         return None
 
     node_data = utils.create_node_tensor(nodes, down_id=down_id)
-    edge_data = utils.create_edges_tensor(edges, node_data['node_centers'])
+    edge_data = utils.create_edges_tensor(edges, node_data.node_centers)
 
-    if len(edge_data['edge_index'].shape) < 2 or edge_data['edge_index'].size(1) == 0:
+    if len(edge_data.edge_index.shape) < 2 or edge_data.edge_index.size(1) == 0:
         logger.warning("No valid edges found for the graph. Proceeding with isolated nodes.")
     # POF label
     pof_y = torch.zeros(len(nodes), dtype=torch.float)
     has_pof = 0
 
     # Find indices
-    node_ids = node_data['node_ids']
+    node_ids = node_data.node_ids
     down_idx = next((i for i, nid in enumerate(node_ids) if fuzz.ratio(down_id, nid) >= FUZZY_PERCENTAGE), None)
 
     if down_idx is None:
@@ -55,12 +57,12 @@ def create_graph_from_image_data(nodes, edges, pof_id, down_id):
         has_pof = 1
 
     return Data(
-        x=node_data['x'],
-        edge_index=edge_data['edge_index'],
-        edge_attr=edge_data['edge_attr'],
+        x=node_data.x,
+        edge_index=edge_data.edge_index,
+        edge_attr=edge_data.edge_attr,
         y=pof_y,
         has_pof=torch.tensor([has_pof], dtype=torch.float),
-        node_ids=node_data['node_ids']
+        node_ids=node_data.node_ids
     )
 
 def main():
@@ -101,8 +103,12 @@ def main():
             logger.error(f"Could not read image: {image_path}")
             continue
 
-        results = model.predict(source=image_path, save=False, show_labels=False, show_conf=False, imgsz=IMGSZ,device=DEVICE)
-        nodes, edges = utils.extract_data_from_YOLO(results, image_path)
+        results = cast(
+            list[Results],
+            model.predict(source=image_path, save=False, show_labels=False, show_conf=False, imgsz=IMGSZ,
+                          device=DEVICE, stream=False),
+        )
+        nodes, edges = utils.extract_data_from_yolo(results, image)
         graph_data = create_graph_from_image_data(nodes, edges, pof_id, down_id)
 
         if graph_data:

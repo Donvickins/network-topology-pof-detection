@@ -4,22 +4,23 @@ This contains the business logic of the application. This is where the 3 models 
 
 import logging
 import sys
-import io
-import cv2
+from pathlib import Path
+from typing import Tuple, Optional, cast
+
 import torch
-import numpy as np
-from typing import Tuple, Union
-from PIL import Image
 from ultralytics import YOLO
-from core.utils import helpers as utils
+from ultralytics.engine.results import Results
+
 from core.gnn.model import GNN
+from core.utils import helpers as utils
+from core.utils.constants import DEVICE, NUM_NODE_FEATURES, CONF_LEVEL, IMGSZ
 from core.utils.exception_handler import InvalidImageException, SiteIdNotFoundInImage, NoSiteId
-from core.utils.constants import DEVICE, NUM_NODE_FEATURES, CONF_LEVEL, IMGSZ, MAX_IMAGE_PIXELS
+from core.utils.node_type_config import validate_class_names
 
 logger = logging.getLogger(__name__)
 
 
-def prep_models(yolo_model_path: str, gnn_model_path: str) -> Union[Tuple[YOLO, GNN], None]:
+def prep_models(yolo_model_path: str, gnn_model_path: str) -> Optional[Tuple[YOLO, GNN]]:
     """
     Prepares the YOLO and GNN models and all its necessary configurations
 
@@ -28,23 +29,24 @@ def prep_models(yolo_model_path: str, gnn_model_path: str) -> Union[Tuple[YOLO, 
         gnn_model_path (Path): Path to the GNN model.
 
     Returns:
-        Union[Tuple[YOLO, GNN], None]: A Union containing a tuple of the YOLO and GNN models else None if loading fails.
+        Optional[Tuple[YOLO, GNN]]: A tuple of the YOLO and GNN models else None if loading fails.
     """
     base_path = utils.get_base_path()
 
-    if not (base_path/ yolo_model_path).exists() or not (base_path/ gnn_model_path).exists():
+    if not (base_path / yolo_model_path).exists() or not (base_path / gnn_model_path).exists():
         logger.warning(f'Either YOLO or GNN model does not exist in: {yolo_model_path} and {gnn_model_path}')
         return None
 
     try:
         yolo_model = YOLO(base_path / yolo_model_path)
+        validate_class_names(yolo_model.names.values())
         yolo_model.to(DEVICE)
         yolo_model.eval()
 
         logger.info(f'YOLO model loaded from: {yolo_model_path}')
 
-        gnn_model = load_gnn_model( # from .pof.GNN.GModel import GNN
-            model_path= base_path/ gnn_model_path,
+        gnn_model = load_gnn_model(  # from .pof.GNN.GModel import GNN
+            model_path=base_path / gnn_model_path,
             in_channels=NUM_NODE_FEATURES,
             hidden_channels=128,
             num_edge_features=6  # Edge color features
@@ -61,7 +63,7 @@ def prep_models(yolo_model_path: str, gnn_model_path: str) -> Union[Tuple[YOLO, 
     return yolo_model, gnn_model
 
 
-def load_gnn_model(model_path, in_channels, hidden_channels, num_edge_features) -> GNN:
+def load_gnn_model(model_path: Path, in_channels: int, hidden_channels: int, num_edge_features: int) -> GNN:
     """
     Loads the trained GNN model and sets it to evaluation mode.
 
@@ -69,6 +71,7 @@ def load_gnn_model(model_path, in_channels, hidden_channels, num_edge_features) 
         model_path (Path): Path to the trained GNN model.
         in_channels (int): Number of input channels.
         hidden_channels (int): Number of hidden channels.
+        num_edge_features (int): Number of edge features.
 
     Returns:
         GNN: The loaded GNN model.
@@ -88,7 +91,8 @@ def load_gnn_model(model_path, in_channels, hidden_channels, num_edge_features) 
     return model
 
 
-def interpret_pof_predictions(pof_logits, has_pof_logit, node_ids) -> Tuple[str, float]:
+def interpret_pof_predictions(pof_logits: torch.Tensor, has_pof_logit: torch.Tensor, node_ids: list) -> Tuple[
+    str, float]:
     """
     Interprets the POF prediction output, considering indeterminate cases.
 
@@ -104,12 +108,13 @@ def interpret_pof_predictions(pof_logits, has_pof_logit, node_ids) -> Tuple[str,
     if has_pof_prob < 0.5:
         return 'indeterminate', has_pof_prob
     probs = torch.sigmoid(pof_logits)
-    pred_idx = torch.argmax(probs).item()
+    pred_idx = cast(int, torch.argmax(probs).item())
     pred_site_id = node_ids[pred_idx]
     pred_prob = probs[pred_idx].item()
     return pred_site_id, pred_prob
 
-def pof(image, down_id: str, yolo_model, gnn_model) -> Tuple[str, float]:
+
+def pof(image: bytes, down_id: str, yolo_model: YOLO, gnn_model: GNN) -> Tuple[str, float]:
     """
     Main function to process a network topology image and predict the point of failure.
 
@@ -123,38 +128,34 @@ def pof(image, down_id: str, yolo_model, gnn_model) -> Tuple[str, float]:
         Tuple[str, float]: A tuple containing the predicted POF site ID and its probability.
     """
     # Check if image exists
-    if image is None:
-        logger.error('Invalid image')
+    if not image:
         raise InvalidImageException('Image invalid')
 
     if not down_id:
         logger.error('Empty or invalid site ID')
         raise NoSiteId('Empty or invalid site ID')
 
-    try:
-        with Image.open(io.BytesIO(image)) as pil:
-            if pil.width * pil.height > MAX_IMAGE_PIXELS:
-                logger.error(f'Image area {pil.width}x{pil.height} exceeds {MAX_IMAGE_PIXELS}px limit')
-                raise InvalidImageException(f'Image exceeds the {MAX_IMAGE_PIXELS} pixel limit')
-            image = cv2.cvtColor(np.array(pil.convert('RGB')), cv2.COLOR_RGB2BGR)
-    except InvalidImageException:
-        raise
-    except Exception:
-        logger.error('Invalid image')
-        raise InvalidImageException('Image is not valid')
+    parsed_image = utils.decode_image(image)
 
-    if image.size == 0:
+    if parsed_image.size == 0:
         logger.error('Invalid image')
         raise InvalidImageException('Image is not valid')
 
     # Run YOLO model on the image
-    yolo_data = yolo_model.predict(source=image, save=False, conf=CONF_LEVEL, verbose=False, imgsz=IMGSZ, device=DEVICE)
+    yolo_data = cast(
+        list[Results],
+        yolo_model.predict(source=parsed_image, save=False, conf=CONF_LEVEL, verbose=False, imgsz=IMGSZ, device=DEVICE,
+                           stream=False),
+    )
     result = yolo_data[0]
 
     # class-wise counts
+    boxes = result.boxes
+    if boxes is None:
+        raise InvalidImageException('No detections found in image')
     cls_names = result.names
-    cls_ids   = result.boxes.cls.int().cpu().tolist()
-    counts = {}
+    cls_ids = cast(torch.Tensor, boxes.cls).int().cpu().tolist()
+    counts: dict[str, int] = {}
     for cid in cls_ids:
         name = cls_names[cid]
         counts[name] = counts.get(name, 0) + 1
@@ -165,7 +166,7 @@ def pof(image, down_id: str, yolo_model, gnn_model) -> Tuple[str, float]:
     )
     logger.info(log_line)
     # Process results to extract nodes and edges
-    nodes, edges = utils.extract_data_from_YOLO(yolo_data, image)
+    nodes, edges = utils.extract_data_from_yolo(yolo_data, parsed_image)
     if len(nodes) == 0:
         logger.error('No nodes found in image or YOLO failed to process image')
         raise InvalidImageException('No nodes found in image')
@@ -180,7 +181,7 @@ def pof(image, down_id: str, yolo_model, gnn_model) -> Tuple[str, float]:
         raise InvalidImageException('No valid nodes extracted from image')
 
     if not isinstance(edge_data.edge_index, torch.Tensor) or edge_data.edge_index.shape[0] != 2:
-        logger.error(f'Invalid edge_index: {edge_data["edge_index"]}')
+        logger.error(f'Invalid edge_index: {edge_data.edge_index}')
         raise InvalidImageException('Invalid edge index')
 
     if edge_data.edge_index.size(1) == 0:
@@ -202,6 +203,7 @@ def pof(image, down_id: str, yolo_model, gnn_model) -> Tuple[str, float]:
 
     # Interpret predictions
     return interpret_pof_predictions(pof_logits, has_pof_logit, node_data.node_ids)
+
 
 if __name__ == "__main__":
     sys.exit(0)

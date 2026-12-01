@@ -1,7 +1,9 @@
+import io
 import logging
 import os
 import shutil
 import sys
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Union
 
@@ -9,16 +11,18 @@ import cv2
 import numpy as np
 import pytesseract
 import torch
+from PIL import Image
 from rapidfuzz import fuzz
 from scipy.spatial.distance import cdist
+from ultralytics.engine.results import Results
 
 from core.utils.constants import DEVICE, TESS_OEM, TESS_PSM, TESS_CHARSET, MAX_DIST_THRESH, FUZZY_PERCENTAGE, HSV_LOWER, \
-    HSV_UPPER, OCR_UPSCALE, TESS_LANGS, LABEL_DY_TOP, LABEL_HEIGHT, LABEL_DX_LEFT, LABEL_DX_RIGHT
+    HSV_UPPER, OCR_UPSCALE, TESS_LANGS, LABEL_DY_TOP, LABEL_HEIGHT, LABEL_DX_LEFT, LABEL_DX_RIGHT, MAX_IMAGE_PIXELS
 from core.utils.exception_handler import InvalidImageException
-from core.utils.node_type_config import NODE_TYPE, COLOR_MAP
+from core.utils.node_type_config import NODE_TYPE, COLOR_MAP, LINK_TYPE
 from core.utils.paths import get_base_path
 from core.utils.types import OCR, IMAGE, TextResult, CropSiteIdResult, SiteIdResult, NodeData, EdgeData, \
-    DownIdMatchResult
+    DownIdMatchResult, DetectedEdge, DetectedNode
 
 logger = logging.getLogger(__name__)
 # --- Constants and Mappings ---
@@ -33,19 +37,18 @@ _tesseract_configured = False
 
 def _configure_tesseract() -> None:
     global _tesseract_configured
-    if _tesseract_configured:
-        return
-    base_path = get_base_path()
-    tesseract_path = base_path / "tesseract" / "tesseract.exe"
-    if tesseract_path.is_file():
-        pytesseract.pytesseract.tesseract_cmd = str(tesseract_path)
-    else:
-        logger.warning(
-            f"Bundled Tesseract not found. Falling back to system. Please ensure Tesseract is installed and in your PATH.")
-    _tesseract_configured = True
+    if not _tesseract_configured:
+        base_path = get_base_path()
+        tesseract_path = base_path / "tesseract" / "tesseract.exe"
+        if tesseract_path.is_file():
+            pytesseract.pytesseract.tesseract_cmd = str(tesseract_path)
+        else:
+            logger.warning(
+                f"Bundled Tesseract not found. Falling back to system. Please ensure Tesseract is installed and in your PATH.")
+        _tesseract_configured = True
 
 
-def extract_text(img) -> TextResult:
+def extract_text(img: np.ndarray) -> TextResult:
     """
     Performs OCR using Tesseract
 
@@ -84,29 +87,29 @@ def extract_text(img) -> TextResult:
             if idx == -1:
                 idx = text_s.find('-')
                 if idx == -1:
-                    id = text_s
+                    site_id = text_s
                 else:
-                    id = text_s[:idx]
+                    site_id = text_s[:idx]
             else:
-                id = text_s[:idx]
+                site_id = text_s[:idx]
 
-            if id:
-                return TextResult(text=id, code=None, error=None)
+            if site_id:
+                return TextResult(text=site_id, code=None, error=None)
 
     code = OCR.TESSERACT_ERROR if saw_tesseract_error else OCR.OCR_EMPTY
     return TextResult(text=None, code=code, error=code.value)
 
 
-def site_id_img_2_binary(img) -> np.ndarray:
+def site_id_img_2_binary(img: np.ndarray) -> np.ndarray:
     """
     This converts an image into black and white color, processes the image to be used for OCR
 
     :param
-        img: This is an OpenCV image
+        img (np.ndarray): This is an OpenCV image
     :return:
         np.ndarray | None: This is the binary form of the input image
     """
-    if img is None:
+    if img is None or img.size == 0:
         logger.error("invalid site id image")
         raise InvalidImageException('invalid site id image')
 
@@ -118,11 +121,12 @@ def site_id_img_2_binary(img) -> np.ndarray:
     return mask
 
 
-def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox) -> CropSiteIdResult:
+def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray, bytes],
+                            node_bbox: Union[torch.Tensor, np.ndarray, Sequence[float | int]]) -> CropSiteIdResult:
     """
     Crops a nodes' site ID from the topology image
     Args:
-        image_path (Union[str, Path, np.ndarray]): The path to the full topology image.
+        image_path (Union[str, Path, np.ndarray, bytes]): The path to the full topology image.
         node_bbox (list): Bounding box of the detected node in the format [x_min, y_min, x_max, y_max].
 
     Returns:
@@ -130,7 +134,6 @@ def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox)
     """
     # Load the image
     img = None
-    result = {}
 
     if isinstance(image_path, (str, Path)):
         if not Path(image_path).resolve().is_file():
@@ -139,6 +142,8 @@ def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox)
         img = cv2.imread(str(image_path))
     elif isinstance(image_path, np.ndarray):
         img = image_path
+    elif isinstance(image_path, bytes):
+        img = decode_image(image_path)
 
     if img is None:
         return CropSiteIdResult(site_id_image=None, code=IMAGE.EMPTY_INPUT_IMAGE, error=IMAGE.EMPTY_INPUT_IMAGE.value)
@@ -169,29 +174,30 @@ def crop_site_id_from_image(image_path: Union[str, Path, np.ndarray], node_bbox)
     return CropSiteIdResult(site_id_image=site_id_image, code=None, error=None)
 
 
-def get_site_id_from_node(image_path: Union[str, Path, np.ndarray], node_bbox) -> SiteIdResult:
+def get_site_id_from_node(image_path: Union[str, Path, np.ndarray, bytes],
+                          node_bbox: Union[torch.Tensor, np.ndarray]) -> SiteIdResult:
     """
     Crops the site ID from a node image and performs OCR.
     Args:
-        image_path (Union[str, Path, np.ndarray]): The path to the full topology image.
-        node_bbox (list): Bounding box of the detected node in the format [x_min, y_min, x_max, y_max].
+        image_path (Union[str, Path, np.ndarray, bytes]): The path to the full topology image.
+        node_bbox (Union[torch.Tensor, np.ndarray]): Bounding box of the detected node in the format [x_min, y_min, x_max, y_max].
 
     Returns:
         SiteIdResult: A result object containing the extracted site id text, error information, or site id None and error message if OCR fails or errors occured
     """
-    site_id_image, code, error = crop_site_id_from_image(image_path, node_bbox)
-    if error is not None:
-        return SiteIdResult(site_id=None, code=code, error=error)
+    site_id_image, crop_error_code, crop_error = crop_site_id_from_image(image_path, node_bbox)
+    if site_id_image is None or crop_error is not None:
+        return SiteIdResult(site_id=None, code=crop_error_code, error=crop_error)
 
-    text, code, error = extract_text(site_id_img_2_binary(site_id_image))
+    text, ocr_code, ocr_error = extract_text(site_id_img_2_binary(site_id_image))
 
-    if error is None:
+    if ocr_error is None:
         return SiteIdResult(site_id=text, code=None, error=None)
     else:
-        return SiteIdResult(site_id=None, code=code, error=error)
+        return SiteIdResult(site_id=None, code=ocr_code, error=ocr_error)
 
 
-def get_class_name(result, c_id) -> str | None:
+def get_class_name(result: Results, c_id) -> str:
     """
     Returns class name for any given valid class id
 
@@ -200,12 +206,12 @@ def get_class_name(result, c_id) -> str | None:
         c_id (int): class id
 
     Returns:
-        str | None: class name if it exists or None if it doesn't exist
+        str: class name if it exists or empty string if it doesn't exist
     """
     for i, c_name in result.names.items():
         if int(c_id) == i:
             return c_name
-    return None
+    return ""
 
 
 def match_down_id(down_id: str, node_ids: list) -> list[DownIdMatchResult]:
@@ -226,7 +232,7 @@ def match_down_id(down_id: str, node_ids: list) -> list[DownIdMatchResult]:
     )
 
 
-def create_node_tensor(nodes: list, down_id: str = None) -> NodeData:
+def create_node_tensor(nodes: list[DetectedNode], down_id: str) -> NodeData:
     """
     Create a node features, node centers and node ids from YOLO Detections
 
@@ -240,20 +246,20 @@ def create_node_tensor(nodes: list, down_id: str = None) -> NodeData:
         logger.info('No nodes found, cannot create a graph.')
         raise InvalidImageException('No nodes found in image')
 
-    node_features = []
-    node_centers = []
-    node_ids = []
+    node_features: list[list[int]] = []
+    centers: list[list[float | int]] = []
+    node_ids: list[str] = []
     matched_ids = {m.id for m in match_down_id(down_id, [node['id'] for node in nodes])}
     for node in nodes:
-        feature = TYPE_MAP.get(node['type']) + COLOR_MAP.get(node['color'])
+        feature = TYPE_MAP[node['type']] + COLOR_MAP[node['color']]
         is_down = 1 if node['id'] in matched_ids else 0
         feature.append(is_down)
-        node_centers.append(node['center'])
+        centers.append(node['center'])
         node_ids.append(node['id'])
         node_features.append(feature)
 
     x = torch.tensor(node_features, dtype=torch.float).to(DEVICE)
-    node_centers = np.array(node_centers)
+    node_centers = np.array(centers)
 
     return NodeData(
         x=x,
@@ -262,13 +268,13 @@ def create_node_tensor(nodes: list, down_id: str = None) -> NodeData:
     )
 
 
-def create_edges_tensor(edges: list, node_centers: list) -> EdgeData:
+def create_edges_tensor(edges: list[DetectedEdge], node_centers: np.ndarray) -> EdgeData:
     """
     Creates edges tensors (connective lines in the topology images)
 
     Args:
         edges (List): List of connective lines or edges found in the topology image
-        node_centers (List): List of node centers found in the topology image
+        node_centers (np.ndarray): np.ndarray of shape (N,2), containing node centers found in the topology image
     Returns:
         EdgeData: Named tuple containing edge index (connective lines in topology image) and edge attributes
     """
@@ -299,7 +305,7 @@ def create_edges_tensor(edges: list, node_centers: list) -> EdgeData:
 
         if dist1[0, src_idx] <= MAX_DIST_THRESH and dist2[0, tgt_idx] <= MAX_DIST_THRESH and src_idx != tgt_idx:
             edge_list.extend([[src_idx, tgt_idx], [tgt_idx, src_idx]])
-            attr = COLOR_MAP.get(edge['color'])
+            attr = COLOR_MAP[edge['color']]
             edge_attributes.extend([attr, attr])
         else:
             discarded_edges += 1
@@ -323,47 +329,63 @@ def create_edges_tensor(edges: list, node_centers: list) -> EdgeData:
     )
 
 
-def extract_data_from_YOLO(result: list, img: Union[str, Path, np.ndarray]) -> list:
+def decode_image(raw: bytes) -> np.ndarray:
+    try:
+        with Image.open(io.BytesIO(raw)) as pil:
+            if pil.width * pil.height > MAX_IMAGE_PIXELS:
+                raise InvalidImageException(f'Image exceeds the {MAX_IMAGE_PIXELS} pixel limit')
+            return cv2.cvtColor(np.array(pil.convert('RGB')), cv2.COLOR_RGB2BGR)
+    except InvalidImageException:
+        raise
+    except Exception:
+        raise InvalidImageException('Image is not valid')
+
+
+def extract_data_from_yolo(result: Iterable[Results], img: bytes | np.ndarray) -> tuple[
+    list[DetectedNode], list[DetectedEdge]]:
     """
     Extracts detection data from YOLO model
 
     Args:
-        result (list): Detections result from YOLO model
-        img (str | Path | np.ndarray): Path to or binary image
+        result (Iterable[Results]): Detections result from YOLO model
+        img (bytes | np.ndarray): Path to or binary image
 
     Returns:
          list: List of nodes and edges extracted from the image
     """
 
-    if len(result) == 0 and not img:
-        logger.info('Result and image cannot be empty')
+    result = list(result)
+    if not result:
         raise InvalidImageException('Image does not contain any valid nodes')
 
-    boxes = result[0].boxes
-    nodes = []
-    edges = []
+    image_result = result[0]
+    boxes = image_result.boxes
+    if boxes is None:
+        raise InvalidImageException('Image does not contain bounding boxes')
+    nodes: list[DetectedNode] = []
+    edges: list[DetectedEdge] = []
 
     for key, item in enumerate(boxes.data):
         class_id = item[-1]
-        class_name = get_class_name(result=result[0], c_id=class_id)
+        class_name = get_class_name(result=image_result, c_id=class_id)
         bbox = boxes.data[key][:4]
         center = boxes.xywh[key][0:2].cpu().detach().numpy().tolist()
         color = class_name.split('_')[-1]
 
-        if class_name.startswith('Link'):
+        if class_name.startswith(LINK_TYPE):
             x_min, y_min, x_max, y_max = boxes.xyxy[key].cpu().detach().numpy().tolist()
-            edge = {'color': color, 'endpoints': [(x_min, y_min), (x_max, y_max)]}
+            edge: DetectedEdge = {'color': color, 'endpoints': [(x_min, y_min), (x_max, y_max)]}
             edges.append(edge)
         elif any(class_name.startswith(node) for node in NODE_TYPE):
             node_type = class_name.split('_')[0]
             site_id, code, error = get_site_id_from_node(image_path=img, node_bbox=bbox)
-            if code is not None:
+            if not site_id or code is not None:
                 logger.warning(error)
                 continue
-            node = {'id': site_id, 'type': node_type, 'color': color, 'center': center}
+            node: DetectedNode = {'id': site_id, 'type': node_type, 'color': color, 'center': center}
             nodes.append(node)
 
-    return [nodes, edges]
+    return nodes, edges
 
 
 def copy_and_merge(src, dst):

@@ -3,8 +3,10 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch_geometric.nn import GATv2Conv, LayerNorm, global_mean_pool
 
+
 class GNN(nn.Module):
-    def __init__(self, in_channels, hidden_channels, num_edge_features, dropout_rate=0.3):
+    def __init__(self, in_channels: int, hidden_channels: int, num_edge_features: int,
+                 dropout_rate: float = 0.3) -> None:
         super().__init__()
         self.dropout_rate = dropout_rate
 
@@ -30,7 +32,9 @@ class GNN(nn.Module):
         # HEAD: Predict if POF exists (graph-level)
         self.has_pof_classifier = nn.Linear(hidden_channels, 1)
 
-    def forward(self, x, edge_index, edge_attr, batch=None):
+    def forward(self, x: torch.Tensor, edge_index: torch.Tensor, edge_attr: torch.Tensor,
+                batch: torch.Tensor | None = None) -> tuple[
+        torch.Tensor, torch.Tensor]:
         # Transform node features before GNN layers
         x = self.node_transform(x)
 
@@ -60,7 +64,8 @@ class GNN(nn.Module):
             graph_embedding = global_mean_pool(node_embeddings, batch)  # Shape: [num_graphs, hidden_channels]
         else:
             # Treat single graph as batch of size 1
-            graph_embedding = global_mean_pool(node_embeddings, torch.zeros(x.size(0), dtype=torch.long, device=x.device))
+            graph_embedding = global_mean_pool(node_embeddings,
+                                               torch.zeros(x.size(0), dtype=torch.long, device=x.device))
         has_pof_pred = self.has_pof_classifier(graph_embedding).squeeze(-1)  # Shape: [num_graphs] or scalar
 
         return pof_pred, has_pof_pred

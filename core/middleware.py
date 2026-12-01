@@ -2,12 +2,13 @@ import anyio
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.types import ASGIApp
 
 
 class RequestTimeoutMiddleware(BaseHTTPMiddleware):
     """Fails requests that run longer than timeout_s with a 504."""
 
-    def __init__(self, app, timeout_s: int):
+    def __init__(self, app: ASGIApp, timeout_s: int):
         super().__init__(app)
         self.timeout_s = timeout_s
 

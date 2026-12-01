@@ -13,12 +13,12 @@ import logging
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
-from typing import Union
+from typing import Union, cast
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core.utils.helpers import get_base_path
-from torch_geometric.data import Dataset
+from torch_geometric.data import Dataset, Data
 from torch_geometric.loader import DataLoader
 from core.gnn.model import GNN
 
@@ -75,7 +75,7 @@ def plot_results(run_dir, history):
     axs[1, 0].legend()
     axs[1, 0].set_ylim(0, 1.05)
 
-    plt.tight_layout(rect=[0, 0.03, 1, 0.95])
+    plt.tight_layout(rect=(0, 0.03, 1, 0.95))
     plt.savefig(run_dir / 'results.png')
     plt.close()
 
@@ -122,10 +122,10 @@ def main():
     no_edge_graphs = sum(1 for data in dataset if len(data.edge_index) > 2 and data.edge_index.size(1) == 0)
     logger.info(f"Loaded {len(dataset)} graphs, {no_edge_graphs} ({100 * no_edge_graphs / len(dataset):.2f}%) have no edges.")
 
-    dataset = dataset.shuffle()
+    dataset = cast(Dataset, dataset.shuffle())
     train_size = int(0.9 * len(dataset))
-    train_dataset = dataset[:train_size]
-    test_dataset = dataset[train_size:]
+    train_dataset = cast(Dataset, dataset[:train_size])
+    test_dataset = cast(Dataset, dataset[train_size:])
 
     logger.info(f"Training with {len(train_dataset)} graphs, testing with {len(test_dataset)} graphs.")
 
@@ -134,15 +134,17 @@ def main():
 
     # --- Model Definition & Data Validation ---
     # Use the dynamic feature size from the first data point
-    first_data = dataset[0]
+    first_data = cast(Data, dataset[0])
     expected_node_features = first_data.num_node_features
     logger.info(f"Model will be configured for {expected_node_features} node features based on the first data sample.")
 
     # Validate that all graphs in the dataset have the same number of node features
     for i, data in enumerate(dataset):
-        if data.num_node_features != expected_node_features:
+        graph = cast(Data, data)
+        if graph.num_node_features != expected_node_features:
+            file_name = dataset.processed_file_names[int(dataset.indices()[i])]
             logger.error(f"Inconsistent number of node features found in dataset!")
-            logger.error(f"Graph {i} ({data.filename}) has {data.num_node_features} features, but model expects {expected_node_features}.")
+            logger.error(f"Graph {i} ({file_name}) has {graph.num_node_features} features, but model expects {expected_node_features}.")
             logger.error("Please re-run data preparation to ensure all graphs have a consistent feature set.")
             sys.exit(1)
 

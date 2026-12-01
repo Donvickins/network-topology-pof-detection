@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 import numpy as np
 from torch import Tensor
@@ -58,3 +58,15 @@ class NodeData(NamedTuple):
 class EdgeData(NamedTuple):
     edge_index: Tensor
     edge_attr: Tensor
+
+
+class DetectedNode(TypedDict):
+    id: str
+    type: str
+    color: str
+    center: list[float | int]
+
+
+class DetectedEdge(TypedDict):
+    color: str
+    endpoints: list[tuple[float, float]]

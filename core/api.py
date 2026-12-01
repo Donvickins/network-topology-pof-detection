@@ -2,6 +2,7 @@
 This contains api routes for the application. New routes may be added if need be
 """
 import logging
+
 logger = logging.getLogger(__name__)
 logger.info('Loading modules...')
 
@@ -9,7 +10,7 @@ import sys
 import base64
 import binascii
 from fastapi import FastAPI, status, Request, Depends
-from typing import Annotated
+from typing import Annotated, Any
 from core.utils.schema import POFOUT, POFDTO, ErrorResponse, POFRESPONSE, HEALTHRESPONSE
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -29,19 +30,21 @@ logger.info('Modules loaded successfully')
 if not BEARER_TOKEN:
     logger.warning('Bearer token not set, server will reject pof requests')
 
+
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app_instance: FastAPI):
     yolo_model_path = 'models/YOLO/best.pt'
     gnn_model_path = 'models/GNN/best.pt'
 
     if is_demo_mode():
-        app.state.models = load_demo_models()
+        app_instance.state.models = load_demo_models()
     else:
-        app.state.models = prep_models(yolo_model_path, gnn_model_path)
+        app_instance.state.models = prep_models(yolo_model_path, gnn_model_path)
 
     yield
 
     logger.info('Shutting down server...')
+
 
 app = FastAPI(lifespan=lifespan)
 
@@ -63,7 +66,7 @@ security_config = SecurityConfig(
 
 guard = SecurityDecorator(config=security_config)
 
-error_responses={
+error_responses: dict[int | str, dict[str, Any]] = {
     400: {'model': ErrorResponse},
     401: {'model': ErrorResponse},
     500: {'model': ErrorResponse},
@@ -83,12 +86,14 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError):
         content=ErrorResponse(message="Validation error", details=details).model_dump()
     )
 
+
 @app.exception_handler(NoSiteId)
 async def no_site_id_exception_handler(_: Request, exc: NoSiteId):
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
         content=ErrorResponse(message=exc.message).model_dump()
     )
+
 
 @app.exception_handler(InvalidImageException)
 async def image_exception_handler(_: Request, exc: InvalidImageException):
@@ -97,6 +102,7 @@ async def image_exception_handler(_: Request, exc: InvalidImageException):
         content=ErrorResponse(message=exc.message).model_dump()
     )
 
+
 @app.exception_handler(SiteIdNotFoundInImage)
 async def site_id_exception_handler(_: Request, exc: SiteIdNotFoundInImage):
     return JSONResponse(
@@ -104,12 +110,14 @@ async def site_id_exception_handler(_: Request, exc: SiteIdNotFoundInImage):
         content=ErrorResponse(message=exc.message).model_dump()
     )
 
+
 @app.exception_handler(Exception)
-async def generic_exception_handler(_: Request, exc: Exception):
+async def generic_exception_handler(_: Request, _exc: Exception):
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=ErrorResponse(message='An unexpected error occurred, try again later').model_dump(),
     )
+
 
 @app.post('/pof', response_model=POFRESPONSE, responses=error_responses)
 def check_pof(body: POFDTO, http_request: Request, bearer_token: Annotated[str, Depends(verify_bearer)]):
@@ -117,7 +125,7 @@ def check_pof(body: POFDTO, http_request: Request, bearer_token: Annotated[str, 
         image_bytes = base64.b64decode(body.image_base64, validate=True)
     except (binascii.Error, ValueError):
         return JSONResponse(
-            status_code=status.HTTP_400_BAD_REQUEST, 
+            status_code=status.HTTP_400_BAD_REQUEST,
             content=ErrorResponse(status='error', message="Invalid base64 string").model_dump()
         )
 
@@ -126,13 +134,13 @@ def check_pof(body: POFDTO, http_request: Request, bearer_token: Annotated[str, 
 
         if models is None:
             return JSONResponse(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, 
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 content=ErrorResponse(message='Models not available, try again later').model_dump()
             )
-                
+
         yolo_model, gnn_model = models
-        
-        predicted_pof, accuracy = pof(image_bytes,body.site_id,yolo_model, gnn_model)
+
+        predicted_pof, accuracy = pof(image_bytes, body.site_id, yolo_model, gnn_model)
         accuracy = accuracy * 100
         accuracy = round(accuracy, 2)
 
@@ -148,8 +156,9 @@ def check_pof(body: POFDTO, http_request: Request, bearer_token: Annotated[str, 
     success_data = POFOUT(site_id=body.site_id, pof=predicted_pof, certainty=accuracy, order_id=body.order_id)
     return POFRESPONSE(
         status="success",
-        data=success_data.model_dump()
+        data=success_data
     ).model_dump()
+
 
 @app.get('/health', response_model=HEALTHRESPONSE)
 async def health_check(request: Request):
@@ -157,6 +166,7 @@ async def health_check(request: Request):
     environment = 'demo' if is_demo else 'live'
     app_status = 'healthy' if is_demo else ('healthy' if request.app.state.models else 'degraded')
     return HEALTHRESPONSE(status=app_status, environment=environment).model_dump()
+
 
 if __name__ == '__main__':
     sys.exit(0)

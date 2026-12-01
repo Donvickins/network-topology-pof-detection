@@ -54,6 +54,7 @@ if not input_image_path.exists() or not input_label_path.exists() or not input_c
     sys.exit(0)
 
 #Prep workspace for dependencies
+model_path: str | Path
 if data_path == workspace:
     model_path = Path('model/best.pt')
 else:
@@ -147,7 +148,7 @@ for i, set_num in enumerate([number_of_files_to_train, number_of_validation_file
 
     if i == 0: # Copy first set of files to train folders
       new_img_path, new_txt_path = train_img_path, train_txt_path
-    elif i == 1: # Copy second set of files to the validation folders
+    else: # Copy second set of files to the validation folders
       new_img_path, new_txt_path = validation_img_path, validation_txt_path
 
     shutil.copy(img_path, Path(new_img_path,img_fn))

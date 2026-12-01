@@ -41,9 +41,9 @@ if not input_image_path.exists() or not input_label_path.exists() or not input_c
 
 #Prep workspace for dependencies 
 root_dir = os.path.abspath(os.path.dirname(__file__))
-model_path = Path(root_dir) / 'runs/segment/train/weights/last.pt' #Path(root_dir) / 'model/best.pt'
+model_path: str | Path = Path(root_dir) / 'runs/segment/train/weights/last.pt' #Path(root_dir) / 'model/best.pt'
 
-if not Path.exists(model_path):
+if not Path(model_path).exists():
     model_path = 'yolov8l-seg.pt'
 
 # Get list of all images and annotation files
@@ -90,7 +90,7 @@ for i, set_num in enumerate([number_of_files_to_train, number_of_validation_file
 
     if i == 0: # Copy first set of files to train folders
       new_img_path, new_txt_path = train_img_path, train_txt_path
-    elif i == 1: # Copy second set of files to the validation folders
+    else: # Copy second set of files to the validation folders
       new_img_path, new_txt_path = validation_img_path, validation_txt_path
 
     shutil.copy(img_path, os.path.join(new_img_path,img_fn))

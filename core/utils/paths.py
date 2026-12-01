@@ -10,7 +10,7 @@ def get_base_path() -> Path:
 
     if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
         # PyInstaller one-file mode
-        return Path(sys._MEIPASS)
+        return Path(getattr(sys, '_MEIPASS'))
     elif Path(sys.argv[0]).resolve().suffix.lower() == '.exe':
         # Nuitka or other .exe: sys.argv[0] is the path to the executable.
         return Path(sys.argv[0]).resolve().parent

@@ -9,16 +9,19 @@ Find the prepared data in workspace/OCR/data/pof_ocr-ground-truth
 import logging
 import sys
 from pathlib import Path
+from typing import cast
+
 import cv2
 import torch
 from ultralytics import YOLO
+from ultralytics.engine.results import Results
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core.utils.helpers import get_base_path
 
 PROJECT_BASE = get_base_path()
 
-from core.utils.helpers import get_class_name, get_site_id_from_image, site_id_2_binary, extract_text
+from core.utils.helpers import get_class_name, crop_site_id_from_image, site_id_img_2_binary, extract_text
 from core.utils.node_type_config import NODE_TYPE
 from core.utils.helpers import move_and_merge
 
@@ -46,31 +49,42 @@ if not image_dir.is_dir() or not any(img.suffix.lower() in ['.png', '.jpg', '.jp
 Path.mkdir(save_img_dir, exist_ok=True)
 yolo_model = YOLO(yolo_model_path)
 
-results = yolo_model.predict(
-    source=image_dir,
-    save=False,
-    device='cuda' if torch.cuda.is_available() else 'cpu'
+results = cast(
+    list[Results],
+    yolo_model.predict(
+        source=image_dir,
+        save=False,
+        device='cuda' if torch.cuda.is_available() else 'cpu',
+        stream=False,
+    ),
 )
 
 for idx, result in enumerate(results):
-    for key, item in enumerate(result.boxes.data):
+    boxes = result.boxes
+    if boxes is None:
+        continue
+    for key, item in enumerate(boxes.data):
         class_id = item[-1]
         class_name = get_class_name(result=result, c_id=class_id)
-        bbox = result.boxes.data[key][:4]
+        bbox = boxes.data[key][:4]
         image_name = f'image_{idx}{key}.png'
         txt_file = f'image_{idx}{key}.gt.txt'
 
         if any(class_name.startswith(p) for p in NODE_TYPE):
-            site_id_image =  get_site_id_from_image(image_path=result.path, node_bbox=bbox)
-            if isinstance(site_id_image, str) or site_id_image is None:
+            crop = crop_site_id_from_image(image_path=result.path, node_bbox=bbox)
+            if crop.site_id_image is None:
                 continue
 
-            site_id_binary = site_id_2_binary(site_id_image)
+            site_id_binary = site_id_img_2_binary(crop.site_id_image)
+            text_result = extract_text(site_id_binary)
+            if text_result.text is None:
+                logger.warning(f'No text extracted for {image_name}, skipping')
+                continue
+
             cv2.imwrite(f'{str(save_img_dir)}/{image_name}', site_id_binary)
-            label = Path(save_img_dir/txt_file)
-            label.touch()
+            label = save_img_dir / txt_file
             with open(label, 'w') as f:
-                f.write(extract_text(site_id_binary))
+                f.write(text_result.text)
 
 
 logger.info(f'Images saved to {save_img_dir}')

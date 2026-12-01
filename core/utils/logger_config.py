@@ -1,5 +1,5 @@
 import sys
-from pathlib import Path
+
 from core.utils.helpers import get_base_path
 
 logs_dir = get_base_path() / 'logs'
@@ -10,6 +10,7 @@ error_log_file = logs_dir / 'error.log'
 def ensure_logs_dir() -> None:
     """Creates the logs dir. Called once at server startup, never at import."""
     logs_dir.mkdir(parents=True, exist_ok=True)
+
 
 LOG_CONFIG = {
     "version": 1,
@@ -54,7 +55,7 @@ LOG_CONFIG = {
         },
     },
     "loggers": {
-        "": { 
+        "": {
             "level": "INFO",
             "handlers": ["console", "file", "error_file"],
             "propagate": False,
