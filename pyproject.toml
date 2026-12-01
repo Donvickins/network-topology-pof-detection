@@ -32,8 +32,7 @@ cuda = [
     "torchvision==0.29.0",
 ]
 train = ["matplotlib==3.11.2"]
-dev = [
-    "httpx2>=2.16.2",
+test = [
     "pytest>=9.1.1",
 ]
 
@@ -67,9 +66,25 @@ torchvision = [
     { index = "pytorch-cpu", extra = "cuda", marker = "sys_platform == 'darwin'" },
 ]
 
+[dependency-groups]
+dev = [
+    "pi-heif>=1.4.0",
+    "httpx2>=2.16.2",
+]
+
 [tool.uv]
 managed = true
 package = false
 conflicts = [
     [{ "extra" = "cpu" }, { "extra" = "cuda" }]
 ]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+
+# These packages ship no type information. Ignoring their imports keeps
+# mypy focused on this project's code instead of third-party gaps.
+[[tool.mypy.overrides]]
+module = ["pytesseract", "scipy.*", "yaml", "torch_geometric.*"]
+ignore_missing_imports = true
