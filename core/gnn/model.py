@@ -1,7 +1,20 @@
+import warnings
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch_geometric.nn import GATv2Conv, LayerNorm, global_mean_pool
+
+with warnings.catch_warnings():
+    # torch-geometric 2.8.0 calls torch.jit.script while importing. Torch
+    # deprecates that API, so suppress the third-party import-time warning.
+    warnings.filterwarnings(
+        "ignore",
+        message="`torch.jit.script` is deprecated",
+        category=FutureWarning,
+    )
+    from torch_geometric.nn.conv import GATv2Conv
+    from torch_geometric.nn.norm import LayerNorm
+    from torch_geometric.nn.pool import global_mean_pool
 
 
 class GNN(nn.Module):
