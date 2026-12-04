@@ -108,7 +108,7 @@ def test_extract_text_falls_back_to_next_language(monkeypatch):
     monkeypatch.setattr(helpers, name="TESS_LANGS", value=["pof_ocr", "eng"])
     calls = []
 
-    def fake_ocr(_img, _config=None, lang=None):
+    def fake_ocr(_img, config=None, lang=None):
         calls.append(lang)
         if lang == "pof_ocr":
             raise pytesseract.TesseractError(1, "Failed loading language")
@@ -123,7 +123,7 @@ def test_extract_text_falls_back_to_next_language(monkeypatch):
 
 
 def test_extract_text_reports_missing_tesseract(monkeypatch):
-    def fake_ocr(_img, _config=None, _lang=None):
+    def fake_ocr(_img, config=None, lang=None):
         raise pytesseract.TesseractNotFoundError()
 
     monkeypatch.setattr(helpers.pytesseract, name="image_to_string", value=fake_ocr)
@@ -155,7 +155,7 @@ def test_extract_text_reports_empty_result(monkeypatch, raw_text):
 def test_extract_text_reports_tesseract_error_when_all_languages_fail(monkeypatch):
     monkeypatch.setattr(helpers, name="TESS_LANGS", value=["pof_ocr", "eng"])
 
-    def fake_ocr(_img, _config=None, _lang=None):
+    def fake_ocr(_img, config=None, lang=None):
         raise pytesseract.TesseractError(1, "boom")
 
     monkeypatch.setattr(helpers.pytesseract, name="image_to_string", value=fake_ocr)

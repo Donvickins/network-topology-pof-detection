@@ -53,6 +53,11 @@ explicit = true
 [tool.pytest.ini_options]
 pythonpath = ["."]
 addopts = "--capture=tee-sys"
+# torch-geometric 2.8.0 calls torch.jit.script at import time. Torch deprecates
+# that API, so the warning is noise from a third-party import, not this project.
+filterwarnings = [
+    "ignore:`torch.jit.script` is deprecated:FutureWarning",
+]
 
 [tool.uv.sources]
 torch = [
