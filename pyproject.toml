@@ -20,6 +20,7 @@ dependencies = [
     "pyyaml==6.0.3",
     "colorama==0.4.6",
     "torch-geometric==2.8.0.post1",
+    "python-dotenvx>=3.1.12",
 ]
 
 [project.optional-dependencies]

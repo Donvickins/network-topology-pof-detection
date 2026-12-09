@@ -5,9 +5,12 @@ sys.dont_write_bytecode = True
 import uvicorn
 import os
 import logging
+from dotenvx import load_dotenv
 from logging.config import dictConfig
 from colorama import just_fix_windows_console
 from core.utils.constants import HOST, PORT
+
+load_dotenv(override=True)
 
 # Suppress ultralytics' initial setup logs
 os.environ['ULTRALYTICS_LOGGING'] = 'CRITICAL'

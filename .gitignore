@@ -8,9 +8,9 @@
 .pytest_cache/
 .vs
 .env
-.env.*
 logs/
 __pycache__/
 *.pyc
 Fix.md
 **/.DS_Store
+request.http
