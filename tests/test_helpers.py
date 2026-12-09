@@ -12,7 +12,7 @@ import pytesseract
 import pytest
 
 from core.utils import helpers
-from core.utils.exception_handler import InvalidImageException
+from core.utils.exceptions import InvalidImageException
 from core.utils.types import IMAGE, OCR, TextResult, DetectedNode, DetectedEdge
 
 # A tiny image is enough because the fake OCR ignores its contents.

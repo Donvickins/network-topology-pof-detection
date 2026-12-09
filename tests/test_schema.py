@@ -259,4 +259,4 @@ def test_error_response_defaults():
     response = ErrorResponse(message="bad request")
 
     assert response.status == "error"
-    assert response.details is None
+    assert response.details == []

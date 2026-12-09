@@ -9,7 +9,7 @@ from ultralytics import YOLO
 
 from core.gnn.model import GNN
 from core.utils import pof as pof_module
-from core.utils.exception_handler import (
+from core.utils.exceptions import (
     InvalidImageException,
     NoSiteId,
     SiteIdNotFoundInImage,
