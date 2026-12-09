@@ -167,7 +167,7 @@ in a limited state: `/health` reports `degraded` and
 `healthy`. All thresholds and model settings live in `config.yaml`._
 
 _Requests are limited to 16 MB bodies (`413`) and images up to 3.9 megapixels
-(for example 2560x1440, `400`)._
+(for example 2560x1440, `422`)._
 
 _`POST /pof` needs `Authorization: Bearer <token>` matching the server's
 `BEARER_TOKEN` env var. Missing or wrong token → `401`. If the server itself
@@ -210,7 +210,7 @@ You get back a full example response with `pof` set to `DEMO1`.
   set → `503`.
 - Global abuse protection via `fastapi-guard`: 40 requests per 60 seconds,
   penetration-pattern detection, IP banning (10 strikes → 1200 s ban).
-- Stability limits: 16 MB body (`413`), 3.9 megapixel image area (`400`), 25 s
+- Stability limits: 16 MB body (`413`), 3.9 megapixel image area (`422`), 25 s
   request timeout (`504`).
 - No CORS: no browser calls this app. It is service-to-service behind the
   company firewall, so there is nothing for CORS to allow. The firewall and
@@ -263,6 +263,32 @@ Shows whether the server can make predictions:
 `status` is `healthy` in demo mode. In live mode it is `healthy` when models
 are loaded, `degraded` when they are not.
 `environment` is `live` or `demo`.
+
+### Errors
+
+Every error response uses the same JSON envelope:
+
+```json
+{
+  "status": "error",
+  "message": "Validation error",
+  "details": [
+    {
+      "type": "missing",
+      "loc": ["body", "site_id"],
+      "msg": "Field required"
+    }
+  ]
+}
+```
+
+- `status` is always `error`.
+- `message` is a human-readable summary.
+- `details` is always an array. It is empty when there is no extra information.
+- Request validation returns `422`. Each detail names the failing input in
+  `loc`, for example `["body", "site_id"]`.
+- `400` is used for domain errors such as an invalid image or a missing site ID.
+- `401`, `403`, `413`, `429`, `500`, `503`, and `504` use the same envelope.
 
 ## Training Pipeline
 

@@ -18,7 +18,7 @@ from ultralytics.engine.results import Results
 
 from core.utils.constants import DEVICE, TESS_OEM, TESS_PSM, TESS_CHARSET, MAX_DIST_THRESH, FUZZY_PERCENTAGE, HSV_LOWER, \
     HSV_UPPER, OCR_UPSCALE, TESS_LANGS, LABEL_DY_TOP, LABEL_HEIGHT, LABEL_DX_LEFT, LABEL_DX_RIGHT, MAX_IMAGE_PIXELS
-from core.utils.exception_handler import InvalidImageException
+from core.utils.exceptions import InvalidImageException
 from core.utils.node_type_config import NODE_TYPE, COLOR_MAP, LINK_TYPE
 from core.utils.paths import get_base_path
 from core.utils.types import OCR, IMAGE, TextResult, CropSiteIdResult, SiteIdResult, NodeData, EdgeData, \

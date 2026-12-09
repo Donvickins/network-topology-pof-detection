@@ -7,15 +7,19 @@ If the format is not in the schema described here the program will throw an erro
 import base64
 import binascii
 import io
-import uuid
 import re
+import uuid
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
+
 from PIL import Image
 from pydantic import BaseModel, field_validator, PrivateAttr, model_validator
 from pydantic_core import PydanticCustomError
-from datetime import datetime
-from core.utils.types import VALIDATION
+
 from core.utils.constants import MAX_IMAGE_PIXELS, MAX_PAYLOAD_SIZE_MB
+from core.utils.types import VALIDATION
+
 
 class POFDTO(BaseModel):
     site_id: str
@@ -34,17 +38,17 @@ class POFDTO(BaseModel):
         value = "".join(value.split())
         if not value:
             raise PydanticCustomError(VALIDATION.EMPTY_FIELD.name, VALIDATION.EMPTY_FIELD.value)
-        
+
         try:
             raw = base64.b64decode(value, validate=True)
         except (binascii.Error, ValueError):
             raise PydanticCustomError(VALIDATION.INVALID_IMAGE.name, VALIDATION.INVALID_IMAGE.value)
-        
+
         try:
             with Image.open(io.BytesIO(raw)) as pil:
                 if pil.width * pil.height > MAX_IMAGE_PIXELS:
                     raise PydanticCustomError(VALIDATION.IMAGE_TOO_LARGE.name, VALIDATION.IMAGE_TOO_LARGE.value)
-                                
+
                 pil.verify()
         except PydanticCustomError:
             raise
@@ -52,7 +56,7 @@ class POFDTO(BaseModel):
             raise PydanticCustomError(VALIDATION.IMAGE_TOO_LARGE.name, VALIDATION.IMAGE_TOO_LARGE.value)
         except Exception:
             raise PydanticCustomError(VALIDATION.INVALID_IMAGE.name, VALIDATION.INVALID_IMAGE.value)
-        
+
         return value
 
     @field_validator('site_id', 'order_id', mode='after')
@@ -64,7 +68,7 @@ class POFDTO(BaseModel):
                 VALIDATION.EMPTY_FIELD.name,
                 "id must not be empty"
             )
-        
+
         pattern = r'^[A-Za-z0-9_-]{1,64}$'
         if not re.fullmatch(pattern, value):
             raise PydanticCustomError(
@@ -102,12 +106,12 @@ class POFOUT(BaseModel):
             self._modified_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         return self
 
-    #@computed_field
+    # @computed_field
     @property
     def created_at(self) -> str:
         return self._created_at
 
-    #@computed_field
+    # @computed_field
     @property
     def modified_at(self) -> str:
         return self._modified_at
@@ -117,15 +121,23 @@ class POFOUT(BaseModel):
         return self._task_id
 
 
-class ErrorResponse(BaseModel):
-    status: str = 'error'
-    message: str
-    details: list[dict] | None = None
+class ErrorDetail(BaseModel):
+    type: str
+    loc: list[str | int]
+    msg: str
 
-class POFRESPONSE(BaseModel):
+
+class ErrorResponse(BaseModel):
+    status: Literal['error'] = 'error'
+    message: str
+    details: list[ErrorDetail] = []
+
+
+class POFResponse(BaseModel):
     status: str
     data: POFOUT
 
-class HEALTHRESPONSE(BaseModel):
-    status: str 
+
+class HealthResponse(BaseModel):
+    status: str
     environment: str

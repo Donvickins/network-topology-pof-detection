@@ -14,7 +14,7 @@ from ultralytics.engine.results import Results
 from core.gnn.model import GNN
 from core.utils import helpers as utils
 from core.utils.constants import DEVICE, NUM_NODE_FEATURES, CONF_LEVEL, IMGSZ
-from core.utils.exception_handler import InvalidImageException, SiteIdNotFoundInImage, NoSiteId
+from core.utils.exceptions import InvalidImageException, SiteIdNotFoundInImage, NoSiteId
 from core.utils.node_type_config import validate_class_names
 
 logger = logging.getLogger(__name__)
